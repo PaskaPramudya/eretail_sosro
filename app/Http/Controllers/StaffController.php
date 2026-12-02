@@ -71,7 +71,18 @@ class StaffController extends Controller
             abort(403, 'Hanya staff yang boleh menyelesaikan pesanan.');
         }
 
-        $this->updateOperationalStatus($id, 'Selesai');
+        $statusColumn = Schema::hasColumn('pesan', 'status_pesanan') ? 'status_pesanan' : 'status_bayar';
+        $data = [$statusColumn => 'Selesai'];
+
+        $pesanan = DB::table('pesan')->where('id', $id)->first();
+        if ($pesanan && ($pesanan->status_bayar ?? null) === 'COD') {
+            $data['status_bayar'] = 'Lunas';
+            if (Schema::hasColumn('pesan', 'paid_at')) {
+                $data['paid_at'] = now();
+            }
+        }
+
+        DB::table('pesan')->where('id', $id)->update($data);
         return redirect()->back()->with('success', 'Pesanan ditandai selesai.');
     }
 

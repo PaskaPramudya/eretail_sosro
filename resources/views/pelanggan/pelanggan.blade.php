@@ -434,6 +434,27 @@
             </div>
           </div>
 
+          {{-- Pilihan Metode Pembayaran --}}
+          <div>
+            <label class="block text-xs font-semibold text-gray-700 mb-1.5">Metode Pembayaran</label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label class="flex items-start gap-2.5 p-3 border border-gray-300 rounded-lg cursor-pointer hover:border-amber-600 has-[:checked]:border-amber-700 has-[:checked]:bg-amber-50 transition">
+                <input type="radio" name="metode_pembayaran" value="midtrans" checked onchange="handleMetodePembayaran(this.value)" class="mt-0.5 text-amber-800 focus:ring-amber-500">
+                <div>
+                  <div class="text-sm font-semibold text-gray-900">Bayar Online (Midtrans)</div>
+                  <div class="text-xs text-gray-500">QRIS, Virtual Account, E-Wallet</div>
+                </div>
+              </label>
+              <label class="flex items-start gap-2.5 p-3 border border-gray-300 rounded-lg cursor-pointer hover:border-amber-600 has-[:checked]:border-amber-700 has-[:checked]:bg-amber-50 transition">
+                <input type="radio" name="metode_pembayaran" value="cod" onchange="handleMetodePembayaran(this.value)" class="mt-0.5 text-amber-800 focus:ring-amber-500">
+                <div>
+                  <div class="text-sm font-semibold text-gray-900">COD (Bayar di Tempat)</div>
+                  <div class="text-xs text-gray-500">Bayar tunai saat barang diterima</div>
+                </div>
+              </label>
+            </div>
+          </div>
+
           {{-- ===== BAGIAN ALAMAT: Dinamis sesuai metode pengiriman ===== --}}
 
           {{-- [Armada Sosro] Input Share Location Google Maps --}}
@@ -505,7 +526,7 @@
 
           <div class="pt-4 border-t border-gray-100 flex justify-end space-x-2">
             <button type="button" onclick="closeCheckout()" class="px-4 py-2 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50 font-medium">Batal</button>
-            <button type="submit" class="px-5 py-2 bg-amber-800 hover:bg-amber-900 text-white rounded-lg text-sm font-medium shadow-sm">Kirim Pesanan</button>
+            <button type="submit" id="btn-submit-checkout" class="px-5 py-2 bg-amber-800 hover:bg-amber-900 text-white rounded-lg text-sm font-medium shadow-sm">Lanjut Pembayaran</button>
           </div>
         </form>
       </div>
@@ -807,13 +828,23 @@
     if (inputTotalBayar) inputTotalBayar.value = total;
     if (displayTotal) displayTotal.innerText = "Rp " + total.toLocaleString("id-ID");
 
-    // Reset tampilan metode ke Armada Sosro saat buka checkout
+    // Reset tampilan metode ke Armada Sosro & pembayaran ke Midtrans saat buka checkout
     handleMetodePengiriman('Armada Sosro (Grosir)');
     const selectMetode = document.getElementById('select-metode');
     if (selectMetode) selectMetode.value = 'Armada Sosro (Grosir)';
 
+    const defaultBayar = document.querySelector('input[name="metode_pembayaran"][value="midtrans"]');
+    if (defaultBayar) defaultBayar.checked = true;
+    handleMetodePembayaran('midtrans');
+
     toggleCart();
     document.getElementById("modal-checkout").classList.remove("hidden");
+  }
+
+  function handleMetodePembayaran(metodeBayar) {
+    const btnSubmit = document.getElementById('btn-submit-checkout');
+    if (!btnSubmit) return;
+    btnSubmit.textContent = metodeBayar === 'cod' ? 'Pesan Sekarang (COD)' : 'Lanjut Pembayaran';
   }
 
   function closeCheckout() {
@@ -1010,12 +1041,15 @@
     } else if (status === "pesan_success") {
       keranjang = [];
       renderKeranjang();
+      const metodeBayar = urlParams.get("metode");
       Swal.fire({
         icon: "success",
-        title: "Pesanan Berhasil!",
-        text: "Pesanan Anda telah diterima. Staff kami akan segera memproses pesanan.",
+        title: metodeBayar === "cod" ? "Pesanan COD Berhasil!" : "Pesanan Berhasil!",
+        text: metodeBayar === "cod"
+          ? "Pesanan COD Anda telah diterima. Staff kami akan segera memprosesnya — siapkan pembayaran tunai saat pesanan tiba/diambil."
+          : "Pesanan Anda telah diterima. Staff kami akan segera memproses pesanan.",
         showConfirmButton: false,
-        timer: 3000,
+        timer: 3500,
         backdrop: `rgba(0,0,0,0.4)`,
       });
     } else if (status === "stok_kurang") {

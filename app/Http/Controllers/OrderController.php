@@ -7,6 +7,7 @@ use App\Models\Product;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
@@ -23,11 +24,14 @@ class OrderController extends Controller
     public function prosesPesan(Request $request)
     {
         $request->validate([
-            'nama_pemesan' => 'required|string|max:255',
-            'no_wa'        => 'required|string|max:20',
-            'metode'       => 'required|string',
-            'alamat'       => 'required|string|max:1000', // max diperluas untuk URL Google Maps
+            'nama_pemesan'      => 'required|string|max:255',
+            'no_wa'             => 'required|string|max:20',
+            'metode'            => 'required|string',
+            'metode_pembayaran' => 'nullable|in:midtrans,cod',
+            'alamat'            => 'required|string|max:1000', // max diperluas untuk URL Google Maps
         ]);
+
+        $metodePembayaran = $request->input('metode_pembayaran', 'midtrans');
 
         $cartItems = [];
         if ($request->filled('keranjang')) {
@@ -78,16 +82,30 @@ class OrderController extends Controller
                 }
             }
 
-            // 2. Simpan pesanan sebagai Pending sebelum pembayaran Midtrans.
-            $orderId = DB::table('pesan')->insertGetId([
+            // 2. Simpan pesanan (COD langsung siap diproses; Midtrans berstatus Pending menunggu pembayaran).
+            $orderData = [
                 'nama_pemesan'      => $request->nama_pemesan,
                 'no_wa'             => $request->no_wa,
                 'metode_pengiriman' => $request->metode,
                 'alamat'            => $request->alamat,
                 'total_bayar'       => $totalBayar,
                 'tanggal'           => date('Y-m-d'),
-                'status_bayar'      => 'Pending',
-            ]);
+                'status_bayar'      => $metodePembayaran === 'cod' ? 'COD' : 'Pending',
+            ];
+
+            if (Schema::hasColumn('pesan', 'metode_pembayaran')) {
+                $orderData['metode_pembayaran'] = $metodePembayaran;
+            }
+            if ($metodePembayaran === 'cod' && Schema::hasColumn('pesan', 'status_pesanan')) {
+                $orderData['status_pesanan'] = 'Siap Diproses';
+            }
+
+            $orderId = DB::table('pesan')->insertGetId($orderData);
+
+            if ($metodePembayaran === 'cod') {
+                DB::commit();
+                return redirect('/pelanggan?status=pesan_success&metode=cod');
+            }
 
             if (!config('services.midtrans.server_key') || !Schema::hasColumn('pesan', 'midtrans_order_id')) {
                 throw new \RuntimeException('Midtrans belum dikonfigurasi. Jalankan migration dan isi MIDTRANS_SERVER_KEY.');
@@ -104,6 +122,7 @@ class OrderController extends Controller
             })->values()->all();
 
             $response = Http::withBasicAuth(config('services.midtrans.server_key'), '')
+                ->withOptions($this->midtransHttpOptions())
                 ->acceptJson()
                 ->post(config('services.midtrans.is_production')
                     ? 'https://app.midtrans.com/snap/v1/transactions'
@@ -137,8 +156,30 @@ class OrderController extends Controller
 
         } catch (\Exception $e) {
             DB::rollBack();
+            Log::error('Gagal memproses pesanan: ' . $e->getMessage(), ['exception' => $e]);
             return redirect('/pelanggan?status=pesan_failed');
         }
+    }
+
+    /**
+     * Gunakan CA bundle lokal bila php.ini belum mengatur curl.cainfo/openssl.cafile (umum di XAMPP Windows).
+     */
+    private function midtransHttpOptions(): array
+    {
+        if (ini_get('curl.cainfo') || ini_get('openssl.cafile')) {
+            return [];
+        }
+
+        foreach ([
+            'C:/xampp/apache/bin/curl-ca-bundle.crt',
+            'C:/xampp/phpMyAdmin/vendor/composer/ca-bundle/res/cacert.pem',
+        ] as $caPath) {
+            if (is_file($caPath)) {
+                return ['verify' => $caPath];
+            }
+        }
+
+        return [];
     }
 
     /** Midtrans HTTP notification/webhook. Jangan percaya status dari browser. */
